@@ -1,6 +1,7 @@
 # TradeLab｜电商交易与秒杀库存系统测试实战
 
 [![TradeLab Tests](https://github.com/LxcSyz/ecommerce-flashsale-testing/actions/workflows/test.yml/badge.svg)](https://github.com/LxcSyz/ecommerce-flashsale-testing/actions/workflows/test.yml)
+[![Allure Report](https://img.shields.io/badge/Allure%20Report-GitHub%20Pages-orange?logo=allure)](https://lxcsyz.github.io/ecommerce-flashsale-testing/)
 
 仓库：[LxcSyz/ecommerce-flashsale-testing](https://github.com/LxcSyz/ecommerce-flashsale-testing)
 

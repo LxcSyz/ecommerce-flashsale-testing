@@ -1,10 +1,18 @@
 name: TradeLab Tests
+
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
+  schedule:
+    # 每周一北京时间 09:00 自动定时回归
+    - cron: '0 1 * * 1'
   workflow_dispatch:
+
 permissions:
-  contents: read
+  contents: write
+
 jobs:
   api:
     # Python 3.9 has official builds for 24.04, but not Ubuntu 26.04.
@@ -18,14 +26,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '${{ matrix.python }}'
+          cache: 'pip'
       - run: python -m pip install -r requirements.txt
-      - run: python -m pytest --junitxml=reports/api-junit.xml --alluredir=reports/allure-results
+      - run: python -m pytest --junitxml=reports/api-junit.xml --alluredir=reports/allure-results --clean-alluredir
       - run: python scripts/reproduce_oversell.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: api-results-${{ matrix.python }}
           path: reports/
+          retention-days: 14
+
   browser:
     runs-on: ubuntu-24.04
     steps:
@@ -33,9 +44,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: 'pip'
       - run: python -m pip install -r requirements-ui.txt
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest tests/ui --browser chromium --tracing retain-on-failure --screenshot only-on-failure --junitxml=reports/ui-junit.xml
+      - run: python -m pytest tests/ui --browser chromium --tracing retain-on-failure --screenshot only-on-failure --junitxml=reports/ui-junit.xml --alluredir=reports/allure-results --clean-alluredir
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -43,3 +55,80 @@ jobs:
           path: |
             reports/
             test-results/
+          retention-days: 14
+
+  allure-report:
+    name: Allure HTML Report & Pages
+    needs: [api, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download API (Python 3.12) results
+        uses: actions/download-artifact@v4
+        with:
+          name: api-results-3.12
+          path: collected/api
+        continue-on-error: true
+
+      - name: Download Browser UI results
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-results
+          path: collected/browser
+        continue-on-error: true
+
+      - name: Merge Allure results & generate HTML report
+        run: |
+          mkdir -p reports/merged-allure-results
+          if [ -d collected/api/allure-results ]; then
+            cp -rn collected/api/allure-results/* reports/merged-allure-results/ || true
+          fi
+          if [ -d collected/browser/reports/allure-results ]; then
+            cp -rn collected/browser/reports/allure-results/* reports/merged-allure-results/ || true
+          elif [ -d collected/browser/allure-results ]; then
+            cp -rn collected/browser/allure-results/* reports/merged-allure-results/ || true
+          fi
+          npx --yes allure-commandline@2.32.0 generate reports/merged-allure-results -o reports/allure-report --clean
+
+      - name: Publish Job Summary
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, os
+
+          summary_file = pathlib.Path("reports/allure-report/widgets/summary.json")
+          lines = ["## TradeLab CI — API + Playwright UI 汇总测试报告", ""]
+          if summary_file.exists():
+              data = json.loads(summary_file.read_text(encoding="utf-8"))
+              stat = data.get("statistic", {})
+              time_info = data.get("time", {})
+              duration_s = round(time_info.get("duration", 0) / 1000.0, 2)
+              lines += [
+                  "| Total | Passed | Failed | Broken | Skipped | Duration |",
+                  "| :---: | :---: | :---: | :---: | :---: | :---: |",
+                  f"| {stat.get('total', 0)} | {stat.get('passed', 0)} | {stat.get('failed', 0)} | {stat.get('broken', 0)} | {stat.get('skipped', 0)} | {duration_s}s |",
+                  "",
+                  "- **在线 Allure 报告**：`https://lxcsyz.github.io/ecommerce-flashsale-testing/`",
+              ]
+          else:
+              lines.append("Allure summary.json 未生成，请检查上游 Job 日志。")
+
+          gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if gh_summary:
+              with open(gh_summary, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload Allure HTML Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tradelab-allure-html-report
+          path: reports/allure-report/
+          retention-days: 14
+
+      - name: Deploy Allure HTML Report to GitHub Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./reports/allure-report
+          commit_message: "ci: update Allure HTML report (${{ github.sha }})"
