@@ -73,7 +73,7 @@ python -m pytest tests/api/test_flash_concurrency.py -m concurrency -v
 python scripts/check_inventory.py --db data/load.db
 ```
 
-环境与指标解读见 [压测说明](docs/performance.md)。Allure 原始数据在 `reports/allure-results`；如已安装 Allure CLI 与 Java，可运行 `allure serve reports/allure-results`。JUnit XML 不依赖 Allure CLI。
+环境与指标解读见 [压测说明](docs/performance.md)。抓包改价防篡改（`mitmproxy`）、弱网幂等、50,000 行慢查询 `EXPLAIN` 联合索引调优（QPS 提升 4x）及 K8s/监控排障速查见 [第 3 周专项排障实验报告](docs/week3_qa_troubleshooting_lab.md)。Allure 原始数据在 `reports/allure-results`；如已安装 Allure CLI 与 Java，可运行 `allure serve reports/allure-results`。JUnit XML 不依赖 Allure CLI。
 
 ## 架构与边界
 
